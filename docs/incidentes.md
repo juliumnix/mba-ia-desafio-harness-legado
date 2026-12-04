@@ -4,6 +4,14 @@ Erros reais cometidos por agentes neste repositório, o que o harness
 aprendeu com cada um e o commit da mudança que impede a repetição.
 Para conferir um incidente: `git show --stat <hash>`.
 
+> Nota sobre os hashes: o trabalho foi desenvolvido localmente em 9
+> commits, mas o push para o fork foi feito via conector GitHub, que
+> cria um único commit (squash). Por isso todos os incidentes abaixo
+> apontam para o mesmo commit do fork,
+> `b189c72af438543277b8ec1b331890449434672e`, que contém todas as
+> mudanças. Os hashes originais de cada correção (ex. `14d65d3`,
+> `70ca4a4`) existem apenas no histórico local.
+
 ## 6. O kit achou dois furos no próprio comando de gates
 
 **O que aconteceu.** Na primeira rodada do `kit-gates/verificar.sh`, 17
@@ -22,7 +30,7 @@ encerra a seção do knip em qualquer cabeçalho que não seja `Unused ...`;
 `scripts/pre-commit` encontra a raiz subindo a partir do próprio script,
 sem chamar o git. Depois das correções, o kit completo passou 19/19.
 
-**Commits:** `00783a5`, `5e11c78`
+**Commits:** `b189c72a`
 
 ## 1. `npm ci` e `prisma generate` falham atrás de proxy (ECONNRESET)
 
@@ -38,7 +46,7 @@ client gerado (sem isso, a API e a seed falhavam em runtime com "could not
 locate the Query Engine" quando rodadas sem a variável de ambiente). O
 `Dockerfile` da API usa a mesma estratégia (curl + cópia do engine).
 
-**Commit:** `8745289`
+**Commit:** `b189c72a`
 
 ## 2. Seed não-idempotente quebrava o `up` repetido
 
@@ -52,7 +60,7 @@ de chamados de exemplo só quando inexistentes; `scripts/up.sh` roda
 migrations + seed a cada subida. Verificado: dois `up` seguidos, logins da
 seed continuam funcionando e nenhum chamado de exemplo é duplicado.
 
-**Commit:** `14d65d3`
+**Commit:** `b189c72a`
 
 ## 3. `CLAUDE.md` desatualizado ensinava práticas que os gates barram
 
@@ -68,7 +76,7 @@ regras de camadas e o que não pode mudar). Os gates G2 (sem `any` e sem
 variável/import sem uso) e G11 (sem `console.*` direto) barram essas
 práticas mesmo que alguém volte a sugeri-las.
 
-**Commit:** `d342e8f`
+**Commit:** `b189c72a`
 
 ## 4. Mapeamento encontrou violações de camada e código morto
 
@@ -88,7 +96,7 @@ de gates (`scripts/gates.mjs`, regras G1–G10 + G11–G12) com o
 `kit-gates/verificar.sh`, que planta uma violação de cada regra e confere
 se os gates a barram.
 
-**Commit:** `70ca4a4`
+**Commit:** `b189c72a`
 
 ## 5. Docker não sobe containers nesta VM
 
@@ -107,4 +115,4 @@ relatório de entrega; o `docker compose up` em si precisa de uma máquina
 com Docker normal (é o ambiente do avaliador). Este incidente fica
 registrado para ninguém perder tempo tentando "consertar" o Docker da VM.
 
-**Commit:** `d815db6`
+**Commit:** `b189c72a`
