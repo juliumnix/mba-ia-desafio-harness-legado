@@ -1,21 +1,15 @@
-import { Router } from 'express'
+import { Request, Router } from 'express'
 import multer from 'multer'
-import OpenAI from 'openai'
 import { asyncHandler, HttpError } from '../errors'
 import { requireAuth } from '../middlewares/auth'
-import { TicketService } from '../../services/ticket-service'
-import { ticketRepository } from '../../repositories/ticket-repository'
-import { replyRepository } from '../../repositories/reply-repository'
-import { attachmentRepository } from '../../repositories/attachment-repository'
-import { AttachmentService } from '../../services/attachment-service'
-import { userRepository } from '../../repositories/user-repository'
+import { Ticket, TicketDetails, TicketReply } from '../../domain/ticket'
+import { suggestReply } from '../../integrations/ai-client'
+import { attachmentService, authService, ticketService } from '../../container'
 
 const router = Router()
-const ticketService = new TicketService(ticketRepository, replyRepository)
-const attachmentService = new AttachmentService(attachmentRepository, ticketService)
 const upload = multer({ storage: multer.memoryStorage() })
 
-export function toTicketJson(t: any) {
+export function toTicketJson(t: Ticket) {
   return {
     id: t.id,
     title: t.title,
@@ -31,7 +25,7 @@ export function toTicketJson(t: any) {
   }
 }
 
-function toReplyJson(r: any) {
+function toReplyJson(r: TicketReply) {
   return {
     id: r.id,
     ticketId: r.ticketId,
@@ -42,12 +36,18 @@ function toReplyJson(r: any) {
   }
 }
 
+function requireUser(req: Request) {
+  const user = req.user
+  if (!user) throw new HttpError(401, 'unauthorized', 'Token ausente')
+  return user
+}
+
 router.use(requireAuth)
 
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const result = await ticketService.list(req.user, req.query)
+    const result = await ticketService.list(requireUser(req), req.query)
     res.json({ ...result, items: result.items.map(toTicketJson) })
   }),
 )
@@ -55,7 +55,7 @@ router.get(
 router.post(
   '/',
   asyncHandler(async (req, res) => {
-    const ticket = await ticketService.create(req.user, req.body)
+    const ticket = await ticketService.create(requireUser(req), req.body)
     res.status(201).json(toTicketJson(ticket))
   }),
 )
@@ -63,7 +63,8 @@ router.post(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const ticket = await ticketService.getDetails(req.user, req.params.id)
+    const ticket: TicketDetails | null = await ticketService.getDetails(requireUser(req), req.params.id)
+    if (!ticket) throw new HttpError(404, 'not_found', 'Chamado não encontrado')
     res.json({
       ...toTicketJson(ticket),
       replies: ticket.replies.map(toReplyJson),
@@ -75,7 +76,7 @@ router.get(
 router.post(
   '/:id/assign',
   asyncHandler(async (req, res) => {
-    const ticket = await ticketService.assign(req.user, req.params.id)
+    const ticket = await ticketService.assign(requireUser(req), req.params.id)
     res.json(toTicketJson(ticket))
   }),
 )
@@ -83,7 +84,7 @@ router.post(
 router.post(
   '/:id/resolve',
   asyncHandler(async (req, res) => {
-    const ticket = await ticketService.resolve(req.user, req.params.id)
+    const ticket = await ticketService.resolve(requireUser(req), req.params.id)
     res.json(toTicketJson(ticket))
   }),
 )
@@ -91,8 +92,8 @@ router.post(
 router.post(
   '/:id/replies',
   asyncHandler(async (req, res) => {
-    const reply = await ticketService.addReply(req.user, req.params.id, req.body)
-    res.status(201).json(toReplyJson(reply))
+    const reply = await ticketService.addReply(requireUser(req), req.params.id, req.body)
+    res.status(201).json(toReplyJson(reply as TicketReply))
   }),
 )
 
@@ -100,7 +101,16 @@ router.post(
   '/:id/attachments',
   upload.single('file'),
   asyncHandler(async (req, res) => {
-    const attachment = await attachmentService.upload(req, req.params.id)
+    const file = req.file
+    const attachment = await attachmentService.upload(
+      {
+        user: requireUser(req),
+        file: file
+          ? { originalname: file.originalname, mimetype: file.mimetype, size: file.size, buffer: file.buffer }
+          : undefined,
+      },
+      req.params.id,
+    )
     res.status(201).json(attachment)
   }),
 )
@@ -108,31 +118,15 @@ router.post(
 router.post(
   '/:id/suggest-reply',
   asyncHandler(async (req, res) => {
-    if (req.user.role === 'customer') {
+    const user = requireUser(req)
+    if (user.role === 'customer') {
       throw new HttpError(403, 'forbidden', 'Só atendentes e admins podem pedir sugestão')
     }
-    const ticket = await ticketService.getById(req.user, req.params.id)
-    const customer = await userRepository.findById(ticket.customerId)
+    const ticket = await ticketService.getById(user, req.params.id)
+    const customer = await authService.getById(ticket.customerId)
     const customerName = customer ? customer.name : 'cliente'
-
-    if (process.env.AI_MODE === 'openai') {
-      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: [
-          {
-            role: 'system',
-            content: 'Você é um atendente de suporte. Escreva uma resposta curta e educada, em português, para o chamado.',
-          },
-          { role: 'user', content: `Cliente: ${customerName}\nTítulo: ${ticket.title}\n\n${ticket.description}` },
-        ],
-      })
-      return res.json({ suggestion: completion.choices[0].message.content })
-    }
-
-    res.json({
-      suggestion: `Olá, ${customerName}! Recebemos o seu chamado "${ticket.title}" e a nossa equipe já está analisando.`,
-    })
+    const suggestion = await suggestReply({ customerName, title: ticket.title, description: ticket.description })
+    res.json({ suggestion })
   }),
 )
 

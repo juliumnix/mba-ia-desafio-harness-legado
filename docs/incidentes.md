@@ -1,0 +1,110 @@
+# Registro de incidentes
+
+Erros reais cometidos por agentes neste repositório, o que o harness
+aprendeu com cada um e o commit da mudança que impede a repetição.
+Para conferir um incidente: `git show --stat <hash>`.
+
+## 6. O kit achou dois furos no próprio comando de gates
+
+**O que aconteceu.** Na primeira rodada do `kit-gates/verificar.sh`, 17
+das 19 violações foram barradas, mas duas passaram: um teste falhando
+(G03) não foi barrado porque o vitest emite códigos ANSI no meio da linha
+`FAIL` e o parse não casava; e um import circular no front (G09-b) não
+foi barrado porque o gates tentava rodar `web/node_modules/.bin/madge`,
+que não existe (o madge só está instalado na api). No teste do hook,
+outros dois furos: linhas de "Configuration hints" do knip viravam
+violações G10 fantasmas, e o hook calculava a raiz do repo com um caminho
+relativo que só funcionava instalado em `.git/hooks/`.
+
+**Mudança no harness.** `scripts/gates.mjs` limpa ANSI antes de parsear
+a saída do vitest, usa o binário do madge da api para os dois projetos e
+encerra a seção do knip em qualquer cabeçalho que não seja `Unused ...`;
+`scripts/pre-commit` encontra a raiz subindo a partir do próprio script,
+sem chamar o git. Depois das correções, o kit completo passou 19/19.
+
+**Commits:** `00783a5`, `5e11c78`
+
+## 1. `npm ci` e `prisma generate` falham atrás de proxy (ECONNRESET)
+
+**O que aconteceu.** Na VM de desenvolvimento, o `npm ci` da API falhava
+no postinstall do `@prisma/engines` e o `npx prisma generate` abortava com
+`ECONNRESET`: o download dos engines do Prisma via fetch do Node é
+resetado pelo proxy, embora o mesmo download funcione com `curl`. O agente
+ficou preso repetindo o comando que sempre falhava do mesmo jeito.
+
+**Mudança no harness.** `scripts/prisma-generate.sh` tenta o caminho normal
+e, se falhar, baixa os mesmos engines com `curl` e os copia para dentro do
+client gerado (sem isso, a API e a seed falhavam em runtime com "could not
+locate the Query Engine" quando rodadas sem a variável de ambiente). O
+`Dockerfile` da API usa a mesma estratégia (curl + cópia do engine).
+
+**Commit:** `8745289`
+
+## 2. Seed não-idempotente quebrava o `up` repetido
+
+**O que aconteceu.** A seed original criava os usuários com `create`: no
+segundo `up` (sem `down`), ela falhava com "Unique constraint failed" e o
+agente tinha que apagar o banco (`docker compose down -v`) e começar do
+zero. O enunciado exige que rodar o `up` de novo funcione.
+
+**Mudança no harness.** Seed reescrita com `upsert` por e-mail e criação
+de chamados de exemplo só quando inexistentes; `scripts/up.sh` roda
+migrations + seed a cada subida. Verificado: dois `up` seguidos, logins da
+seed continuam funcionando e nenhum chamado de exemplo é duplicado.
+
+**Commit:** `14d65d3`
+
+## 3. `CLAUDE.md` desatualizado ensinava práticas que os gates barram
+
+**O que aconteceu.** O `CLAUDE.md` antigo descrevia uma estrutura que não
+existe mais (`api/src/controllers/`, testes em `api/tests/`), mandava usar
+`any` para "destravar" o TypeScript, `console.log` para depurar, portas
+fixas (4000/5173/5432) e `kill -9` quando a porta estava ocupada. Um agente
+seguindo essas instruções introduzia violações de camada e de lint.
+
+**Mudança no harness.** `CLAUDE.md` passa a apontar para o `AGENTS.md`
+novo (ponto único de entrada, ≤ 60 linhas, com os comandos reais, as
+regras de camadas e o que não pode mudar). Os gates G2 (sem `any` e sem
+variável/import sem uso) e G11 (sem `console.*` direto) barram essas
+práticas mesmo que alguém volte a sugeri-las.
+
+**Commit:** `d342e8f`
+
+## 4. Mapeamento encontrou violações de camada e código morto
+
+**O que aconteceu.** Antes de qualquer mudança, o mapeamento encontrou:
+rotas importando o Prisma e repositórios diretamente (G4), `process.env`
+espalhado pela API e `import.meta.env` espalhado pelo front (G5), services
+importando `express` e módulos de `http/` (G6), `openai` importado numa
+rota (G7), front importando tipos de `api/src/` (G8), import circular
+entre `ticket-service` e `notification-service` (G9) e código morto
+(`api/src/utils/legacy-sla.ts` sem uso, `lodash` e `axios` declarados sem
+uso, `formatCurrency` sem uso) (G10).
+
+**Mudança no harness.** Refatoração das camadas (services via
+`api/src/container.ts`, `HttpError` em `domain/`, env centralizado em
+`config/`, tipos do front em `web/src/domain/`, fim do ciclo) e o comando
+de gates (`scripts/gates.mjs`, regras G1–G10 + G11–G12) com o
+`kit-gates/verificar.sh`, que planta uma violação de cada regra e confere
+se os gates a barram.
+
+**Commit:** `70ca4a4`
+
+## 5. Docker não sobe containers nesta VM
+
+**O que aconteceu.** Nesta VM, o `dockerd` não consegue criar a bridge
+(`operation not permitted` no netlink), o containerd não extrai camadas
+(overlay com `nouserxattr`) e o `runc` não inicia containers ("unable to
+create session key"). Ou seja: `docker compose up` não roda aqui, embora
+o `docker compose config` valide e as imagens estejam presentes.
+
+**Mudança no harness.** O `up` não depende só do Docker para deixar o
+ambiente utilizável: ele instala as dependências no host e gera o Prisma
+Client, então gates, hook de pre-commit e testes rodam no host mesmo sem
+containers. A verificação de comportamento (duas cópias, blackbox,
+triagem, anexos) foi feita com os serviços no host e está registrada no
+relatório de entrega; o `docker compose up` em si precisa de uma máquina
+com Docker normal (é o ambiente do avaliador). Este incidente fica
+registrado para ninguém perder tempo tentando "consertar" o Docker da VM.
+
+**Commit:** `d815db6`

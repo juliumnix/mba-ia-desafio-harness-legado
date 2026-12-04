@@ -1,16 +1,21 @@
 import { Router } from 'express'
-import { prisma } from '../../repositories/prisma'
+import { asyncHandler } from '../errors'
+import { healthService } from '../../container'
+import { logger } from '../../infra/logger'
 
 const router = Router()
 
-router.get('/', async (_req, res) => {
-  try {
-    await prisma.$queryRaw`SELECT 1`
-    res.json({ status: 'ok', db: 'ok' })
-  } catch (err) {
-    console.log('health: banco fora', err)
-    res.status(503).json({ error: 'db_unavailable', message: 'Banco de dados não responde' })
-  }
-})
+router.get(
+  '/',
+  asyncHandler(async (_req, res) => {
+    try {
+      await healthService.check()
+      res.json({ status: 'ok', db: 'ok' })
+    } catch (err) {
+      logger.error('health: banco fora', { error: err instanceof Error ? err.message : String(err) })
+      res.status(503).json({ error: 'db_unavailable', message: 'Banco de dados não responde' })
+    }
+  }),
+)
 
 export default router

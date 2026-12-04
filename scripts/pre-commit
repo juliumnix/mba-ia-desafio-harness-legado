@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Hook de pre-commit do Balcão (instalado por scripts/up.sh; ativo também
+# depois de um clone limpo, sem nenhum passo extra).
+# Roda os gates (tipo, lint, testes, camadas, ciclos, sem-uso e regras
+# próprias); se qualquer um falhar, o commit é bloqueado.
+# A raiz do repo é encontrada subindo a partir do script, sem chamar o git —
+# funciona instalado em .git/hooks/pre-commit e rodado de scripts/pre-commit.
+set -e
+DIR="$(cd "$(dirname "$0")" && pwd)"
+while [ ! -f "$DIR/scripts/gates.mjs" ] && [ "$DIR" != "/" ]; do
+  DIR="$(dirname "$DIR")"
+done
+node "$DIR/scripts/gates.mjs"

@@ -1,14 +1,80 @@
+# Balcão — todos os serviços de uma cópia.
+#
+# Uma cópia = um `docker compose` com nome de projeto próprio (definido por
+# scripts/up.sh a partir do diretório do repo). Duas cópias (worktrees)
+# rodando ao mesmo tempo têm projetos, portas, bancos e pastas de anexos
+# diferentes. Variáveis (com padrões para a primeira cópia):
+#   POSTGRES_DB, DB_PORT, API_PORT, WEB_PORT, JWT_SECRET
 services:
   db:
     image: postgres:16
     environment:
       POSTGRES_USER: balcao
       POSTGRES_PASSWORD: balcao
-      POSTGRES_DB: balcao
+      POSTGRES_DB: ${POSTGRES_DB:-balcao}
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U balcao -d ${POSTGRES_DB:-balcao}"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgres://balcao:balcao@db:5432/${POSTGRES_DB:-balcao}
+      POSTGRES_DB: ${POSTGRES_DB:-balcao}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret}
+      AI_MODE: fake
+      UPLOAD_DIR: /data/uploads
+      PORT: 4000
+      TRIAGE_INTERVAL_MS: 2000
+      FRONT_ORIGIN: http://localhost:${WEB_PORT:-5173}
+    ports:
+      - "${API_PORT:-4000}:4000"
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["npm", "run", "start"]
+
+  worker:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgres://balcao:balcao@db:5432/${POSTGRES_DB:-balcao}
+      POSTGRES_DB: ${POSTGRES_DB:-balcao}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret}
+      AI_MODE: fake
+      UPLOAD_DIR: /data/uploads
+      TRIAGE_INTERVAL_MS: 2000
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["npm", "run", "worker"]
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:${API_PORT:-4000}
+    environment:
+      WEB_PORT: ${WEB_PORT:-5173}
+    ports:
+      - "${WEB_PORT:-5173}:5173"
+    depends_on:
+      - api
 
 volumes:
   pgdata:
+  uploads:

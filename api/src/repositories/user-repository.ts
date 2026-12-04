@@ -1,6 +1,8 @@
 import { User } from '@prisma/client'
 import { prisma } from './prisma'
 
+export type { User }
+
 export type NewUser = {
   name: string
   email: string

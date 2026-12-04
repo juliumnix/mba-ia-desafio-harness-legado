@@ -1,7 +1,9 @@
+import { env } from './config/env'
 import { app } from './http/app'
+import { logger } from './infra/logger'
 
-const port = process.env.PORT || 4000
+const port = env.PORT
 
 app.listen(port, () => {
-  console.log(`API rodando em http://localhost:${port}`)
+  logger.info('API rodando', { port })
 })

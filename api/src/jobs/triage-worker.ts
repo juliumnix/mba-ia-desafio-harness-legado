@@ -1,11 +1,9 @@
-import { PrismaClient } from '@prisma/client'
+import { prisma } from '../repositories/prisma'
+import { env } from '../config/env'
 import { classifyTicket } from '../integrations/ai-client'
+import { logger } from '../infra/logger'
 
-const prisma = new PrismaClient({
-  datasources: { db: { url: process.env.DATABASE_URL } },
-})
-
-const interval = Number(process.env.TRIAGE_INTERVAL_MS || 2000)
+const interval = env.TRIAGE_INTERVAL_MS
 
 async function runOnce() {
   const tickets = await prisma.ticket.findMany({
@@ -21,9 +19,10 @@ async function runOnce() {
         where: { id: ticket.id },
         data: { category: result.category, priority: result.priority, triageStatus: 'done' },
       })
-      console.log(`chamado ${ticket.id} triado: ${result.category}/${result.priority}`)
-    } catch (err: any) {
-      console.log(`falha na triagem do chamado ${ticket.id}: ${err.message}`)
+      logger.info('chamado triado', { ticketId: ticket.id, category: result.category, priority: result.priority })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      logger.error('falha na triagem', { ticketId: ticket.id, error: message })
       await prisma.ticket.update({ where: { id: ticket.id }, data: { triageStatus: 'failed' } })
     }
   }
@@ -33,10 +32,10 @@ async function loop() {
   try {
     await runOnce()
   } catch (err) {
-    console.log('erro no worker', err)
+    logger.error('erro no worker', { error: err instanceof Error ? err.message : String(err) })
   }
   setTimeout(loop, interval)
 }
 
-console.log(`worker de triagem rodando a cada ${interval}ms`)
+logger.info('worker de triagem rodando', { intervalMs: interval })
 loop()

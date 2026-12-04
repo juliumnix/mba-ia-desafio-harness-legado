@@ -1,6 +1,14 @@
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
+import { Role } from '../domain/ticket'
 import { UserRepository } from '../repositories/user-repository'
+
+export type PublicUser = {
+  id: string
+  name: string
+  email: string
+  role: Role
+}
 
 export class EmailTakenError extends Error {}
 export class InvalidCredentialsError extends Error {}
@@ -16,7 +24,7 @@ export const loginSchema = z.object({
   password: z.string(),
 })
 
-export function serializeUser(user: any) {
+export function serializeUser(user: PublicUser): PublicUser {
   return { id: user.id, name: user.name, email: user.email, role: user.role }
 }
 
@@ -29,6 +37,11 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(input.password, 10)
     const user = await this.users.create({ name: input.name, email: input.email, passwordHash, role: 'customer' })
     return serializeUser(user)
+  }
+
+  async getById(id: string): Promise<PublicUser | null> {
+    const user = await this.users.findById(id)
+    return user ? serializeUser(user as PublicUser) : null
   }
 
   async login(input: z.infer<typeof loginSchema>) {

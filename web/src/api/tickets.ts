@@ -1,46 +1,10 @@
 import { apiFetch, getToken } from './client'
-import type { TicketCategory, TicketPriority, TicketStatus, TriageStatus } from '../../../api/src/domain/ticket'
+import { API_URL } from '../config/env'
+import type { Ticket, TicketAttachment, TicketDetail, TicketPage, TicketReply } from '../domain/ticket'
 
-export type Ticket = {
-  id: string
-  title: string
-  description: string
-  status: TicketStatus
-  category: TicketCategory | null
-  priority: TicketPriority | null
-  triageStatus: TriageStatus
-  customerId: string
-  assigneeId: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export type Reply = {
-  id: string
-  ticketId: string
-  authorId: string
-  body: string
-  createdAt: string
-  author: { id: string; name: string; role: string }
-}
-
-export type Attachment = {
-  id: string
-  ticketId: string
-  originalName: string
-  mimeType: string
-  sizeBytes: number
-  createdAt: string
-}
-
-export type TicketDetail = Ticket & { replies: Reply[]; attachments: Attachment[] }
-
-export type TicketPage = {
-  items: Ticket[]
-  page: number
-  pageSize: number
-  total: number
-}
+export type { Ticket, TicketDetail, TicketPage }
+export type Reply = TicketReply
+export type Attachment = TicketAttachment
 
 export function listTickets(status: string, page: number) {
   const params = new URLSearchParams()
@@ -76,7 +40,7 @@ export function suggestReply(id: string) {
 export async function uploadAttachment(id: string, file: File) {
   const form = new FormData()
   form.append('file', file)
-  const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:4000'}/api/tickets/${id}/attachments`, {
+  const res = await fetch(`${API_URL}/api/tickets/${id}/attachments`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${getToken()}` },
     body: form,

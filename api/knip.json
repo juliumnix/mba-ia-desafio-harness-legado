@@ -1,0 +1,1 @@
+{"$schema":"https://knip.dev/schema.json","entry":["test/**/*.test.ts","vitest.*.config.mts"],"ignoreExportsUsedInFile":true,"project":["src/**/*.ts","prisma/**/*.ts","test/**/*.ts"]}
