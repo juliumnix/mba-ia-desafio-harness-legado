@@ -116,3 +116,36 @@ com Docker normal (é o ambiente do avaliador). Este incidente fica
 registrado para ninguém perder tempo tentando "consertar" o Docker da VM.
 
 **Commit:** `b189c72a`
+
+## 7. `up.sh` e o hook quebravam em `git worktree`
+
+**O que aconteceu.** O `up.sh` copiava o hook para `.git/hooks/pre-commit`,
+mas num `git worktree` o `.git` é um arquivo (não um diretório): o `cp`
+falhava e a segunda cópia ficava sem hook. Além disso, o diretório de
+hooks é compartilhado entre o repo e seus worktrees, e o hook achava a raiz
+subindo a partir do próprio script: rodava os gates da cópia onde foi
+instalado, não os da árvore que estava sendo commitada. O agente que montou
+o `up` só tinha testado com um clone.
+
+**Mudança no harness.** `scripts/up.sh` pergunta ao git onde ficam os hooks
+(`git rev-parse --git-path hooks`) e `scripts/pre-commit` pega a raiz com
+`git rev-parse --show-toplevel` (com a busca a partir do script como
+reserva). Fica valendo a regra do enunciado: o hook precisa funcionar em
+cada cópia, sem passo extra.
+
+**Commit:** `d9e54689ff190460853b808c0bf2a475341597e0`
+
+## 8. Gates G5 e G8 deixavam passar variações da mesma violação
+
+**O que aconteceu.** Uma revisão independente plantou variações das regras
+que o kit-gates não cobre: `const { env } = process`, `process['env'].X`,
+`globalThis.process.env.X` (G5) e `export { X } from '../../api/...` /
+`export * from ...` no front (G8). Os gates só reconheciam a forma
+`process.env` literal e o `import` simples, então o agente que escrevesse
+a mesma violação de outro jeito passaria sem aviso.
+
+**Mudança no harness.** `scripts/gates.mjs` passou a resolver alias e
+desestruturação de `process`, acesso por colchetes e `globalThis`, e a
+tratar re-exports como imports; `docs/gates.md` descreve as formas cobertas.
+
+**Commit:** `d9e54689ff190460853b808c0bf2a475341597e0`
