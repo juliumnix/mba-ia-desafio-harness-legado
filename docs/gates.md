@@ -20,10 +20,10 @@ roda esse mesmo comando antes de cada commit.
 | G2 | Lint com erro ou aviso em `api/` ou `web/`; `any` explícito; variável/import sem uso; comentários de supressão (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`) em `api/src/` e `web/src/` | ESLint (`typescript-eslint`) + varredura de supressões |
 | G3 | Teste unitário da API falhando (`api/src/**/*.test.ts`) | `vitest run` em `api/` |
 | G4 | Algo em `api/src/http/` importa `@prisma/client` ou qualquer módulo de `api/src/repositories/` (vale import só de tipo) | Análise da AST dos imports |
-| G5 | `process.env` fora de `api/src/config/`; `import.meta.env` fora de `web/src/config/` | Análise da AST |
+| G5 | `process.env` fora de `api/src/config/` (inclui alias e desestruturação: `const { env } = process`, `process['env']`, `globalThis.process.env`); `import.meta.env` fora de `web/src/config/` | Análise da AST |
 | G6 | Algo em `api/src/services/` importa `express`, `multer` ou qualquer módulo de `api/src/http/` (vale import só de tipo) | Análise da AST dos imports |
 | G7 | Pacote `openai` importado fora de `api/src/integrations/` | Análise da AST dos imports |
-| G8 | Algo em `web/` importa arquivos de `api/` (vale import só de tipo) | Análise da AST dos imports (o front tem seus próprios tipos em `web/src/domain/`) |
+| G8 | Algo em `web/` importa arquivos de `api/` (vale import só de tipo e re-export `export { X } from '...'`) | Análise da AST dos imports (o front tem seus próprios tipos em `web/src/domain/`) |
 | G9 | Import circular em `api/src/` ou `web/src/` | `madge --circular` |
 | G10 | Arquivo sem uso, export (inclui tipo) sem uso ou dependência declarada sem uso em `api/` e `web/` | `knip` (configs em `api/knip.json` e `web/knip.json`) |
 

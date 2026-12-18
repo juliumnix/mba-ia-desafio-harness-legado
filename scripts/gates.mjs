@@ -159,8 +159,8 @@ for (const file of [...listFiles(API_SRC, ['.ts']), ...listFiles(WEB_SRC, ['.ts'
   const isUnitTest = inApi && file.endsWith('.test.ts')
 
   const visit = (node) => {
-    // imports (vale também para importações só de tipo)
-    if (ts.isImportDeclaration(node)) {
+    // imports (vale também para importações só de tipo) e re-exports `export ... from '...'`
+    if (ts.isImportDeclaration(node) || (ts.isExportDeclaration(node) && node.moduleSpecifier)) {
       const spec = node.moduleSpecifier.text
       const resolved = resolveImport(file, spec)
       const resolvedRel = resolved ? rel(resolved) : null
@@ -180,9 +180,24 @@ for (const file of [...listFiles(API_SRC, ['.ts']), ...listFiles(WEB_SRC, ['.ts'
         add('G12', rel(file), `teste unitário não pode importar ${spec} (use fakes)`)
       }
     }
-    // process.env
-    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'process' && node.name.text === 'env') {
-      if (inApi && !inApiConfig) add('G5', rel(file), 'process.env fora de api/src/config/')
+    // process.env — também por alias/desestruturação (`const { env } = process`),
+    // acesso por colchetes (`process['env']`) e `globalThis.process.env`
+    if (inApi && !inApiConfig) {
+      const isProcessRef = (n) =>
+        (ts.isIdentifier(n) && n.text === 'process') ||
+        (ts.isPropertyAccessExpression(n) && n.name.text === 'process' && ts.isIdentifier(n.expression) && ['globalThis', 'global'].includes(n.expression.text))
+      let hit = false
+      if (ts.isPropertyAccessExpression(node) && node.name.text === 'env' && isProcessRef(node.expression)) hit = true
+      if (
+        ts.isElementAccessExpression(node) &&
+        isProcessRef(node.expression) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        node.argumentExpression.text === 'env'
+      ) hit = true
+      // `const { env } = process`, `const p = process`, `x = process`
+      if (ts.isVariableDeclaration(node) && node.initializer && isProcessRef(node.initializer)) hit = true
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && isProcessRef(node.right)) hit = true
+      if (hit) add('G5', rel(file), 'process.env fora de api/src/config/')
     }
     // import.meta.env
     if (

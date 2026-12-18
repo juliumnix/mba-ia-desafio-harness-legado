@@ -3,11 +3,19 @@
 # depois de um clone limpo, sem nenhum passo extra).
 # Roda os gates (tipo, lint, testes, camadas, ciclos, sem-uso e regras
 # próprias); se qualquer um falhar, o commit é bloqueado.
-# A raiz do repo é encontrada subindo a partir do script, sem chamar o git —
-# funciona instalado em .git/hooks/pre-commit e rodado de scripts/pre-commit.
+# A raiz do repo vem de `git rev-parse --show-toplevel` (correto também em um
+# `git worktree`); se o git não responder, sobe a partir do script — funciona
+# instalado em .git/hooks/pre-commit e rodado de scripts/pre-commit.
 set -e
-DIR="$(cd "$(dirname "$0")" && pwd)"
-while [ ! -f "$DIR/scripts/gates.mjs" ] && [ "$DIR" != "/" ]; do
-  DIR="$(dirname "$DIR")"
-done
+DIR=""
+# Em um `git worktree` o diretório de hooks é compartilhado com o repositório
+# principal: a árvore que está sendo commitada é a que o git informa.
+if TOP="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -f "$TOP/scripts/gates.mjs" ]; then
+  DIR="$TOP"
+else
+  DIR="$(cd "$(dirname "$0")" && pwd)"
+  while [ ! -f "$DIR/scripts/gates.mjs" ] && [ "$DIR" != "/" ]; do
+    DIR="$(dirname "$DIR")"
+  done
+fi
 node "$DIR/scripts/gates.mjs"
