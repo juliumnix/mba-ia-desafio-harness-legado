@@ -39,9 +39,21 @@ while True:
 " "$1"
 }
 
-export DB_PORT="${DB_PORT:-$(free_port 5432)}"
-export API_PORT="${API_PORT:-$(free_port 4000)}"
-export WEB_PORT="${WEB_PORT:-$(free_port 5173)}"
+# Se esta cópia já está no ar (subida repetida sem `down`), mantém as portas
+# que ela já publica; trocar de porta recriaria os contêineres e quebraria os
+# endereços informados na primeira subida.
+published_port() { # serviço porta-interna
+  docker compose port "$1" "$2" 2>/dev/null | sed 's/.*://' | head -n1
+}
+pick_port() { # serviço porta-interna porta-preferida
+  local current
+  current="$(published_port "$1" "$2" || true)"
+  if [ -n "$current" ]; then echo "$current"; else free_port "$3"; fi
+}
+
+export DB_PORT="${DB_PORT:-$(pick_port db 5432 5432)}"
+export API_PORT="${API_PORT:-$(pick_port api 4000 4000)}"
+export WEB_PORT="${WEB_PORT:-$(pick_port web 5173 5173)}"
 
 echo "Cópia: ${BALCAO_COPY} (banco ${POSTGRES_DB}, API :${API_PORT}, front :${WEB_PORT}, DB :${DB_PORT})"
 
@@ -75,5 +87,5 @@ echo "Balcão no ar (cópia ${BALCAO_COPY}):"
 echo "  API:    http://localhost:${API_PORT}"
 echo "  Front:  http://localhost:${WEB_PORT}"
 echo "  Banco:  localhost:${DB_PORT}/${POSTGRES_DB}"
-echo "  Anexos: volume docker 'uploads' desta cópia (/data/uploads no container da API)"
+echo "  Anexos: volume docker ${COMPOSE_PROJECT_NAME}_uploads (/data/uploads no container da API)"
 echo "  Parar:  bash scripts/down.sh"

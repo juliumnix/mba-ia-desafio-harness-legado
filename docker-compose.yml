@@ -35,6 +35,9 @@ services:
       PORT: 4000
       TRIAGE_INTERVAL_MS: 2000
       FRONT_ORIGIN: http://localhost:${WEB_PORT:-5173}
+      # Só a API aplica migrations e seed (o worker espera a API ficar saudável);
+      # dois processos rodando a seed ao mesmo tempo duplicavam os chamados de exemplo.
+      RUN_BOOTSTRAP: "1"
     ports:
       - "${API_PORT:-4000}:4000"
     volumes:
@@ -42,6 +45,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4000/api/health >/dev/null"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
     command: ["npm", "run", "start"]
 
   worker:
@@ -58,7 +66,7 @@ services:
     volumes:
       - uploads:/data/uploads
     depends_on:
-      db:
+      api:
         condition: service_healthy
     command: ["npm", "run", "worker"]
 
@@ -69,7 +77,8 @@ services:
       args:
         VITE_API_URL: http://localhost:${API_PORT:-4000}
     environment:
-      WEB_PORT: ${WEB_PORT:-5173}
+      # Porta DENTRO do container: o mapeamento do host é `${WEB_PORT}:5173`.
+      WEB_PORT: "5173"
     ports:
       - "${WEB_PORT:-5173}:5173"
     depends_on:

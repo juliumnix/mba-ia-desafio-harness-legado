@@ -5,7 +5,7 @@ import { TicketRepository } from '../repositories/ticket-repository'
 import { ReplyRepository } from '../repositories/reply-repository'
 import { notifyAssignee } from './notification-service'
 
-export const PAGE_SIZE = 20
+const PAGE_SIZE = 20
 
 const createTicketSchema = z.object({
   title: z.string().trim().min(3, 'Título deve ter entre 3 e 120 caracteres').max(120, 'Título deve ter entre 3 e 120 caracteres'),

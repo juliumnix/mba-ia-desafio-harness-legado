@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Entrypoint da API e do worker: gera o .env a partir das variáveis do
-# container, espera o banco, aplica as migrations e roda a seed (idempotente),
-# e só então executa o comando passado (API ou worker).
+# container, espera o banco, (só na API) aplica as migrations e roda a seed
+# (idempotente), e então executa o comando passado (API ou worker).
 set -e
 
 cat > .env <<EOF
@@ -19,7 +19,11 @@ until pg_isready -h db -p 5432 -U balcao -d "${POSTGRES_DB:-balcao}" -q; do
   sleep 1
 done
 
-npx prisma migrate deploy
-npm run seed
+# Só a API (RUN_BOOTSTRAP=1) aplica migrations e seed; o worker sobe depois,
+# quando a API já está saudável (depends_on no compose).
+if [ "${RUN_BOOTSTRAP:-}" = "1" ]; then
+  npx prisma migrate deploy
+  npm run seed
+fi
 
 exec "$@"
