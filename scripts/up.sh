@@ -55,8 +55,11 @@ echo "==> subindo os serviços com docker compose..."
 docker compose up -d --build
 
 echo "==> instalando o hook de pre-commit..."
-cp scripts/pre-commit .git/hooks/pre-commit
-chmod +x .git/hooks/pre-commit
+# `.git` é um arquivo (não um diretório) em um `git worktree`: pergunte ao git onde ficam os hooks.
+HOOKS_DIR="$(git rev-parse --git-path hooks)"
+mkdir -p "$HOOKS_DIR"
+cp scripts/pre-commit "$HOOKS_DIR/pre-commit"
+chmod +x "$HOOKS_DIR/pre-commit"
 
 echo "==> esperando a API responder..."
 for _ in $(seq 1 60); do
