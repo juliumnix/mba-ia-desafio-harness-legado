@@ -42,11 +42,12 @@ Balcão no ar (cópia <nome>-<hash>):
   API:    http://localhost:<porta>
   Front:  http://localhost:<porta>
   Banco:  localhost:<porta>/<nome do banco>
-  Anexos: volume docker 'uploads' desta cópia (/data/uploads no container da API)
+  Anexos: volume docker <projeto>_uploads (/data/uploads no container da API)
 ```
 
-Para listar os anexos de uma cópia: `docker compose exec api ls /data/uploads`
-(rodado na raiz daquela cópia).
+Cada cópia tem o seu volume de anexos (`balcao-<cópia>_uploads`). Para listar
+os anexos de uma cópia: `docker compose exec api ls /data/uploads` (rodado na
+raiz daquela cópia). Subir de novo sem `down` mantém as portas da cópia.
 
 ### Derrubar
 
