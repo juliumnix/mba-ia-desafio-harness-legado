@@ -1,1 +1,6 @@
-{"$schema":"https://knip.dev/schema.json","ignoreExportsUsedInFile":true,"project":["src/**/*.{ts,tsx}"]}
+{
+  "$schema": "https://knip.dev/schema.json",
+  "project": [
+    "src/**/*.{ts,tsx}"
+  ]
+}

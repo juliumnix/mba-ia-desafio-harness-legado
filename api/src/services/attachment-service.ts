@@ -7,7 +7,7 @@ import { CurrentUser } from '../domain/ticket'
 import { AttachmentRepository } from '../repositories/attachment-repository'
 import { TicketService } from './ticket-service'
 
-export type UploadedFile = {
+type UploadedFile = {
   originalname: string
   mimetype: string
   size: number

@@ -4,7 +4,7 @@ export interface DatabaseHealth {
   ping(): Promise<void>
 }
 
-export class PrismaDatabaseHealth implements DatabaseHealth {
+class PrismaDatabaseHealth implements DatabaseHealth {
   async ping(): Promise<void> {
     await prisma.$queryRaw`SELECT 1`
   }

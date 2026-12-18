@@ -14,12 +14,15 @@ requisições e respostas.
 - `docs/`: documentação dos gates (`docs/gates.md`) e registro de incidentes
   (`docs/incidentes.md`).
 
-## Pré-requisitos
+## Como rodar
+
+### Pré-requisitos
 
 - Node.js 22 ou superior
 - Docker com `docker compose`
+- Git e `python3` (o `up` usa `python3` para achar portas livres)
 
-## Como subir — um comando
+### Subir — um comando
 
 A partir da raiz do repo:
 
@@ -31,6 +34,22 @@ Ele instala as dependências no host, escolhe portas livres e um banco
 próprios desta cópia, sobe banco, API, worker e front com `docker compose`,
 instala o hook de pre-commit e imprime os endereços da cópia. Rodar de novo
 sem `down` funciona: compose, migrations e seed são idempotentes.
+
+No final, o `up` informa os endereços **desta cópia**:
+
+```text
+Balcão no ar (cópia <nome>-<hash>):
+  API:    http://localhost:<porta>
+  Front:  http://localhost:<porta>
+  Banco:  localhost:<porta>/<nome do banco>
+  Anexos: volume docker <projeto>_uploads (/data/uploads no container da API)
+```
+
+Cada cópia tem o seu volume de anexos (`balcao-<cópia>_uploads`). Para listar
+os anexos de uma cópia: `docker compose exec api ls /data/uploads` (rodado na
+raiz daquela cópia). Subir de novo sem `down` mantém as portas da cópia.
+
+### Derrubar
 
 Para parar tudo desta cópia (sem afetar outras cópias):
 
@@ -90,33 +109,72 @@ violação por linha:
 node scripts/gates.mjs
 ```
 
-Detalhe de cada regra em `docs/gates.md`. O hook de pre-commit roda os
-gates antes de cada commit e bloqueia o commit quando eles falham. Para
-conferir se os gates barram cada tipo de violação:
+Regras e ferramenta de cada uma (detalhe e motivações em
+[`docs/gates.md`](docs/gates.md)):
+
+| Regra | O que barra | Ferramenta |
+|---|---|---|
+| G1 | erro de tipo em `api/` e `web/` | `tsc --noEmit` |
+| G2 | lint com erro/warning, `any` explícito, variável/import sem uso, comentário de supressão | ESLint (`typescript-eslint`) + varredura de supressões |
+| G3 | teste unitário da API falhando | `vitest` |
+| G4 | `api/src/http/` importando `@prisma/client` ou `api/src/repositories/` | análise da AST dos imports |
+| G5 | `process.env` fora de `api/src/config/`; `import.meta.env` fora de `web/src/config/` | análise da AST |
+| G6 | `api/src/services/` importando `express`, `multer` ou `api/src/http/` (inclui import só de tipo) | análise da AST dos imports |
+| G7 | `openai` importado fora de `api/src/integrations/` | análise da AST dos imports |
+| G8 | `web/` importando arquivos de `api/` (inclui import só de tipo e re-export) | análise da AST dos imports |
+| G9 | import circular em `api/src/` e `web/src/` | `madge --circular` |
+| G10 | arquivo, export (inclui tipo) ou dependência sem uso | `knip` |
+| G11 (própria) | `console.*` direto em `api/src/` e `web/src/` (só `api/src/infra/logger.ts` pode) | análise da AST |
+| G12 (própria) | teste unitário importando `@prisma/client` ou `api/src/http/` | análise da AST dos imports |
+
+**Exemplos de violação das regras próprias** (versionados em
+`gates/exemplos-violacao/`, fora de `api/src` e `web/src`):
+
+```bash
+# G11
+cp gates/exemplos-violacao/G11-console-log.ts api/src/services/ && node scripts/gates.mjs; rm api/src/services/G11-console-log.ts
+# G12
+cp gates/exemplos-violacao/G12-teste-com-prisma.test.ts api/src/services/ && node scripts/gates.mjs; rm api/src/services/G12-teste-com-prisma.test.ts
+```
+
+Cada comando termina com uma linha `G11 ...` / `G12 ...` e código de saída 1.
+O hook de pre-commit roda os gates antes de cada commit e bloqueia o commit
+quando eles falham. Para conferir se os gates barram cada tipo de violação:
 
 ```bash
 bash kit-gates/verificar.sh . "node scripts/gates.mjs"
 ```
 
-## Entregável
+## Decisões
 
-- **Subir e descer com um comando:** `bash scripts/up.sh` traz API, worker,
-  front e banco de pé a partir de um clone limpo; `bash scripts/down.sh`
-  para tudo desta cópia. Duas cópias (worktrees) rodam ao mesmo tempo, cada
-  uma com suas portas, seu banco, sua pasta de anexos e seu worker.
-- **Gates:** `node scripts/gates.mjs` barra as dez invariantes G1–G10 e as
-  duas regras próprias G11 e G12 (ver `docs/gates.md`), com uma linha por
-  violação (ID da regra + arquivo); `kit-gates/verificar.sh` comprova.
-- **Hook de pre-commit:** roda os gates antes de cada commit e bloqueia o
-  commit quando eles falham; fica ativo depois do `up`, sem passo extra.
-- **`AGENTS.md`:** ponto de entrada dos agentes (máx. 60 linhas); `CLAUDE.md`
-  aponta para ele. Todo comando e caminho citado existe e funciona.
-- **Registro de incidentes:** `docs/incidentes.md` registra erros reais de
-  agentes e a mudança no harness que impede a repetição, com o hash do
-  commit de cada mudança.
-- **API inalterada:** rotas, corpos, status e códigos de erro são os mesmos
-  de antes — a suíte caixa-preta é o contrato. Contas da seed e IA fake por
-  padrão também não mudaram.
+- **Como as cópias foram isoladas.** `scripts/copy-env.sh` deriva a
+  identidade da cópia do caminho absoluto do repo (nome + hash): daí saem o
+  nome do projeto do `docker compose` (`balcao-<cópia>`), o banco
+  (`balcao_<cópia>`) e, por consequência, os volumes de banco e de anexos
+  e o worker, todos por projeto. O `up` escolhe portas livres para API,
+  front e banco; o front é construído com `VITE_API_URL` apontando para a
+  API **da própria cópia** e a API aceita só a origem do front da cópia
+  (`FRONT_ORIGIN`). O `down` só derruba o projeto da cópia. O hook é
+  instalado no diretório de hooks que o git informa (funciona em worktree).
+- **Como as violações existentes foram corrigidas** (nada foi escondido, não
+  há supressão nem exclusão de arquivo): rotas passaram a usar services por
+  `api/src/container.ts` em vez de Prisma/repositórios (G4); `process.env`
+  e `import.meta.env` foram centralizados em `config/` (G5); `HttpError`
+  foi para `domain/`, services não conhecem Express (G6); `openai` ficou
+  só em `integrations/` (G7); o front ganhou os próprios tipos em
+  `web/src/domain/` (G8); o ciclo entre `ticket-service` e
+  `notification-service` foi desfeito (G9); código morto, `lodash` e
+  `axios` sem uso foram removidos (G10). A API HTTP não mudou: a suíte
+  caixa-preta do repositório base passa nas duas cópias.
+- **O que mudou na documentação para agentes.** O `CLAUDE.md` antigo
+  (comandos inexistentes, portas fixas, `any` liberado) saiu e agora aponta
+  para o [`AGENTS.md`](AGENTS.md), que é um índice de até 60 linhas (subir,
+  derrubar, gates, contas da seed, regras de camada e onde está o detalhe).
+  Todo comando e caminho citado nele existe. Os gates são a documentação
+  executável das regras de camada.
+- **Registro de incidentes.** Erros reais de agentes e a mudança no harness
+  que impede a repetição, com o hash do commit:
+  [`docs/incidentes.md`](docs/incidentes.md).
 
 ## Desenvolvimento local (sem Docker)
 

@@ -27,6 +27,13 @@ roda esse mesmo comando antes de cada commit.
 | G9 | Import circular em `api/src/` ou `web/src/` | `madge --circular` |
 | G10 | Arquivo sem uso, export (inclui tipo) sem uso ou dependência declarada sem uso em `api/` e `web/` | `knip` (configs em `api/knip.json` e `web/knip.json`) |
 
+As regras de import (G4, G6, G7, G8) valem para `import`, `export ... from`,
+`import('x')`, `require('x')`, `import x = require('x')` e tipos
+`import('x').T`. A G5 também pega `import process from 'node:process'`,
+`import { env } from 'process'`, `(process as any)[chave]` (chave dinâmica) e,
+no front, `import.meta['env']` e `const m = import.meta`. A G10 não ignora
+export usado só no próprio arquivo.
+
 Violações devem ser **corrigidas, não escondidas**: não existe exceção por
 arquivo nas verificações, exceto as que definem a própria regra (ex.:
 `api/src/config/` em G5, `api/src/infra/logger.ts` em G11).

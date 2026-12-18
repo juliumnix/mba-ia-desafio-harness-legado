@@ -157,11 +157,27 @@ for (const file of [...listFiles(API_SRC, ['.ts']), ...listFiles(WEB_SRC, ['.ts'
   const inApiIntegrations = inApi && isUnder(file, path.join(API_SRC, 'integrations'))
   const inWebConfig = inWeb && isUnder(file, path.join(WEB_SRC, 'config'))
   const isUnitTest = inApi && file.endsWith('.test.ts')
+  // nomes locais que apontam para o módulo `process` (`import p from 'node:process'`)
+  const processAliases = new Set()
+  const isProcessModuleCall = (n) =>
+    n && ts.isCallExpression(n) && n.arguments.length >= 1 && ts.isStringLiteralLike(n.arguments[0]) &&
+    ['process', 'node:process'].includes(n.arguments[0].text) &&
+    (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require'))
 
   const visit = (node) => {
-    // imports (vale também para importações só de tipo) e re-exports `export ... from '...'`
-    if (ts.isImportDeclaration(node) || (ts.isExportDeclaration(node) && node.moduleSpecifier)) {
-      const spec = node.moduleSpecifier.text
+    // módulo referenciado por: import, re-export `export ... from`, `import('x')`,
+    // `require('x')`, `import x = require('x')` e tipos `import('x').T`
+    let spec = null
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) spec = node.moduleSpecifier.text
+    if (
+      ts.isCallExpression(node) && node.arguments.length >= 1 && ts.isStringLiteralLike(node.arguments[0]) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+    ) spec = node.arguments[0].text
+    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteralLike(node.moduleReference.expression)) {
+      spec = node.moduleReference.expression.text
+    }
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) spec = node.argument.literal.text
+    if (spec !== null) {
       const resolved = resolveImport(file, spec)
       const resolvedRel = resolved ? rel(resolved) : null
       if (inApiHttp && (spec === '@prisma/client' || (resolvedRel && resolvedRel.startsWith('api/src/repositories/')))) {
@@ -179,14 +195,39 @@ for (const file of [...listFiles(API_SRC, ['.ts']), ...listFiles(WEB_SRC, ['.ts'
       if (isUnitTest && (spec === '@prisma/client' || (resolvedRel && resolvedRel.startsWith('api/src/http/')))) {
         add('G12', rel(file), `teste unitário não pode importar ${spec} (use fakes)`)
       }
+      // `import process from 'node:process'`, `import { env } from 'process'`
+      if (inApi && !inApiConfig && ['process', 'node:process'].includes(spec) && ts.isImportDeclaration(node) && node.importClause) {
+        const c = node.importClause
+        if (c.name) processAliases.add(c.name.text)
+        if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) processAliases.add(c.namedBindings.name.text)
+        if (c.namedBindings && ts.isNamedImports(c.namedBindings) && c.namedBindings.elements.some((e) => (e.propertyName ?? e.name).text === 'env')) {
+          add('G5', rel(file), 'process.env fora de api/src/config/')
+        }
+      }
     }
     // process.env — também por alias/desestruturação (`const { env } = process`),
     // acesso por colchetes (`process['env']`) e `globalThis.process.env`
     if (inApi && !inApiConfig) {
-      const isProcessRef = (n) =>
-        (ts.isIdentifier(n) && n.text === 'process') ||
-        (ts.isPropertyAccessExpression(n) && n.name.text === 'process' && ts.isIdentifier(n.expression) && ['globalThis', 'global'].includes(n.expression.text))
+      const unwrap = (n) => {
+        while (
+          ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isTypeAssertionExpression(n) ||
+          n.kind === ts.SyntaxKind.SatisfiesExpression
+        ) n = n.expression
+        return n
+      }
+      const isProcessRef = (raw) => {
+        const n = unwrap(raw)
+        return (
+          (ts.isIdentifier(n) && (n.text === 'process' || processAliases.has(n.text))) ||
+          (ts.isPropertyAccessExpression(n) && n.name.text === 'process' && ts.isIdentifier(unwrap(n.expression)) && ['globalThis', 'global'].includes(unwrap(n.expression).text)) ||
+          isProcessModuleCall(n)
+        )
+      }
       let hit = false
+      // `const p = require('node:process')` vira alias
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && isProcessModuleCall(unwrap(node.initializer))) processAliases.add(node.name.text)
+      // `process[chave]` com chave dinâmica: não dá para provar que não é `env`
+      if (ts.isElementAccessExpression(node) && isProcessRef(node.expression) && !ts.isStringLiteralLike(node.argumentExpression)) hit = true
       if (ts.isPropertyAccessExpression(node) && node.name.text === 'env' && isProcessRef(node.expression)) hit = true
       if (
         ts.isElementAccessExpression(node) &&
@@ -199,13 +240,16 @@ for (const file of [...listFiles(API_SRC, ['.ts']), ...listFiles(WEB_SRC, ['.ts'
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && isProcessRef(node.right)) hit = true
       if (hit) add('G5', rel(file), 'process.env fora de api/src/config/')
     }
-    // import.meta.env
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.MetaProperty &&
-      node.name.text === 'env'
-    ) {
-      if (inWeb && !inWebConfig) add('G5', rel(file), 'import.meta.env fora de web/src/config/')
+    // import.meta.env — também `import.meta['env']` e `const m = import.meta`
+    if (inWeb && !inWebConfig) {
+      let metaHit = false
+      if (ts.isPropertyAccessExpression(node) && node.expression.kind === ts.SyntaxKind.MetaProperty && node.name.text === 'env') metaHit = true
+      if (
+        ts.isElementAccessExpression(node) && node.expression.kind === ts.SyntaxKind.MetaProperty &&
+        (!ts.isStringLiteralLike(node.argumentExpression) || node.argumentExpression.text === 'env')
+      ) metaHit = true
+      if (ts.isVariableDeclaration(node) && node.initializer && node.initializer.kind === ts.SyntaxKind.MetaProperty) metaHit = true
+      if (metaHit) add('G5', rel(file), 'import.meta.env fora de web/src/config/')
     }
     // console.*
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'console') {

@@ -4,13 +4,11 @@ Erros reais cometidos por agentes neste repositório, o que o harness
 aprendeu com cada um e o commit da mudança que impede a repetição.
 Para conferir um incidente: `git show --stat <hash>`.
 
-> Nota sobre os hashes: o trabalho foi desenvolvido localmente em 9
-> commits, mas o push para o fork foi feito via conector GitHub, que
-> cria um único commit (squash). Por isso todos os incidentes abaixo
-> apontam para o mesmo commit do fork,
-> `b189c72af438543277b8ec1b331890449434672e`, que contém todas as
-> mudanças. Os hashes originais de cada correção (ex. `14d65d3`,
-> `70ca4a4`) existem apenas no histórico local.
+> Nota sobre os hashes: os incidentes 1 a 6 vieram de um trabalho feito
+> localmente em vários commits, mas o push inicial para o fork foi feito via
+> conector GitHub, que cria um único commit (squash). Por isso eles apontam
+> para `b189c72af438543277b8ec1b331890449434672e`, que contém todas as
+> mudanças. Os incidentes 7 a 10 têm commits próprios no histórico.
 
 ## 6. O kit achou dois furos no próprio comando de gates
 
@@ -27,8 +25,9 @@ relativo que só funcionava instalado em `.git/hooks/`.
 **Mudança no harness.** `scripts/gates.mjs` limpa ANSI antes de parsear
 a saída do vitest, usa o binário do madge da api para os dois projetos e
 encerra a seção do knip em qualquer cabeçalho que não seja `Unused ...`;
-`scripts/pre-commit` encontra a raiz subindo a partir do próprio script,
-sem chamar o git. Depois das correções, o kit completo passou 19/19.
+`scripts/pre-commit` encontra a raiz subindo a partir do próprio script
+(o incidente 7 refinou isso: hoje usa `git rev-parse --show-toplevel`, com a
+busca a partir do script como reserva). Depois das correções, o kit completo passou 19/19.
 
 **Commits:** `b189c72a`
 
@@ -58,7 +57,8 @@ zero. O enunciado exige que rodar o `up` de novo funcione.
 **Mudança no harness.** Seed reescrita com `upsert` por e-mail e criação
 de chamados de exemplo só quando inexistentes; `scripts/up.sh` roda
 migrations + seed a cada subida. Verificado: dois `up` seguidos, logins da
-seed continuam funcionando e nenhum chamado de exemplo é duplicado.
+seed continuam funcionando. (Uma corrida entre API e worker que ainda
+duplicava os chamados de exemplo foi achada depois: ver incidente 9.)
 
 **Commit:** `b189c72a`
 
@@ -116,3 +116,76 @@ com Docker normal (é o ambiente do avaliador). Este incidente fica
 registrado para ninguém perder tempo tentando "consertar" o Docker da VM.
 
 **Commit:** `b189c72a`
+
+## 7. `up.sh` e o hook quebravam em `git worktree`
+
+**O que aconteceu.** O `up.sh` copiava o hook para `.git/hooks/pre-commit`,
+mas num `git worktree` o `.git` é um arquivo (não um diretório): o `cp`
+falhava e a segunda cópia ficava sem hook. Além disso, o diretório de
+hooks é compartilhado entre o repo e seus worktrees, e o hook achava a raiz
+subindo a partir do próprio script: rodava os gates da cópia onde foi
+instalado, não os da árvore que estava sendo commitada. O agente que montou
+o `up` só tinha testado com um clone.
+
+**Mudança no harness.** `scripts/up.sh` pergunta ao git onde ficam os hooks
+(`git rev-parse --git-path hooks`) e `scripts/pre-commit` pega a raiz com
+`git rev-parse --show-toplevel` (com a busca a partir do script como
+reserva). Fica valendo a regra do enunciado: o hook precisa funcionar em
+cada cópia, sem passo extra.
+
+**Commit:** `d9e54689ff190460853b808c0bf2a475341597e0`
+
+## 8. Gates G5 e G8 deixavam passar variações da mesma violação
+
+**O que aconteceu.** Uma revisão independente plantou variações das regras
+que o kit-gates não cobre: `const { env } = process`, `process['env'].X`,
+`globalThis.process.env.X` (G5) e `export { X } from '../../api/...` /
+`export * from ...` no front (G8). Os gates só reconheciam a forma
+`process.env` literal e o `import` simples, então o agente que escrevesse
+a mesma violação de outro jeito passaria sem aviso.
+
+**Mudança no harness.** `scripts/gates.mjs` passou a resolver alias e
+desestruturação de `process`, acesso por colchetes e `globalThis`, e a
+tratar re-exports como imports; `docs/gates.md` descreve as formas cobertas.
+
+**Commit:** `d9e54689ff190460853b808c0bf2a475341597e0`
+
+## 9. Front fora do ar fora da porta 5173, portas trocadas no `up` repetido e seed em dobro
+
+**O que aconteceu.** Uma revisão independente do fluxo do avaliador achou
+três falhas que o agente não viu porque só testou uma cópia na porta
+padrão: (a) o compose passava `WEB_PORT=<porta do host>` ao contêiner do
+front, o `vite preview` escutava nela, mas o mapeamento é `<host>:5173`, e
+o front de qualquer cópia fora da 5173 não respondia; (b) rodar o `up` de
+novo sem `down` escolhia outras portas (a própria cópia ocupava as
+anteriores) e recriava os contêineres; (c) API e worker rodavam
+migrations e seed ao mesmo tempo no entrypoint e criavam chamados de
+exemplo em dobro.
+
+**Mudança no harness.** `docker-compose.yml` fixa a porta interna do front
+em 5173; `scripts/up.sh` reaproveita as portas que a cópia já publica e
+informa o nome real do volume de anexos; só a API faz o bootstrap
+(`RUN_BOOTSTRAP=1` em `api/docker-entrypoint.sh`) e o worker só sobe quando
+a API está saudável. Verificado com duas cópias (portas 4000/5173 e
+4001/5174), blackbox do base 51/51 nas duas e três subidas seguidas com 3
+chamados de exemplo.
+
+**Commit:** `c5244d9a0321cc9b8811fbc9a6b8f404ddb585ee`
+
+## 10. Gates não reconheciam formas dinâmicas da mesma violação
+
+**O que aconteceu.** A mesma revisão plantou `await import('openai')`,
+`import('../repositories/...')`, `require(...)`, `import x from
+'node:process'`, `(process as any)[chave]`, `import.meta['env']` e um export
+usado só no próprio arquivo. Os gates só viam `import` estático e o knip
+estava com `ignoreExportsUsedInFile`, então a violação aparecia como outra
+regra (ou em nenhuma).
+
+**Mudança no harness.** `scripts/gates.mjs` passou a tratar `import()`,
+`require()`, `import x = require()` e tipos `import('x').T` como imports
+(G4, G6, G7, G8) e a reconhecer aliases e acesso dinâmico a `process`
+(G5) e `import.meta` no front; `api/knip.json` e `web/knip.json` não
+ignoram mais export usado só no próprio arquivo (13 exports sem uso foram
+removidos). `kit-gates` continua 19/19.
+
+**Commit:** `c5244d9a0321cc9b8811fbc9a6b8f404ddb585ee`
