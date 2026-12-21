@@ -20,7 +20,11 @@ requisições e respostas.
 
 - Node.js 22 ou superior
 - Docker com `docker compose`
-- Git e `python3` (o `up` usa `python3` para achar portas livres)
+- Git
+
+Os scripts de ambiente (`scripts/up.sh`, `scripts/down.sh`) só dependem de Docker,
+Git e Node: a escolha de portas livres e a espera pela API são feitas em Node
+(`scripts/util.mjs`).
 
 ### Subir — um comando
 
