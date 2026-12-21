@@ -21,22 +21,10 @@ cd "$ROOT"
 
 eval "$(bash scripts/copy-env.sh)"
 
-# Porta livre: a padrão quando livre, senão a próxima livre a partir dela.
+# Porta livre: a padrão quando livre, senão a próxima livre a partir dela
+# (feito em Node: os scripts só dependem de Docker, Git e Node).
 free_port() {
-  python3 -c "
-import socket, sys
-port = int(sys.argv[1])
-while True:
-    s = socket.socket()
-    try:
-        s.bind(('127.0.0.1', port))
-        print(port)
-        break
-    except OSError:
-        port += 1
-    finally:
-        s.close()
-" "$1"
+  node scripts/util.mjs free-port "$1"
 }
 
 # Se esta cópia já está no ar (subida repetida sem `down`), mantém as portas
@@ -74,13 +62,7 @@ cp scripts/pre-commit "$HOOKS_DIR/pre-commit"
 chmod +x "$HOOKS_DIR/pre-commit"
 
 echo "==> esperando a API responder..."
-for _ in $(seq 1 60); do
-  if curl -fsS "http://localhost:${API_PORT}/api/health" >/dev/null 2>&1; then
-    break
-  fi
-  sleep 2
-done
-curl -fsS "http://localhost:${API_PORT}/api/health" >/dev/null
+node scripts/util.mjs wait-http "http://localhost:${API_PORT}/api/health" 60
 
 echo
 echo "Balcão no ar (cópia ${BALCAO_COPY}):"

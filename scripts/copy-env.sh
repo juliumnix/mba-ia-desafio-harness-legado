@@ -6,7 +6,7 @@
 #   eval "$(bash scripts/copy-env.sh)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BASE="$(basename "$ROOT" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-')"
-HASH="$(printf '%s' "$ROOT" | md5sum | cut -c1-8)"
+HASH="$(node "$ROOT/scripts/util.mjs" hash "$ROOT")"
 COPY="${BASE}-${HASH}"
 echo "export BALCAO_COPY='${COPY}'"
 echo "export COMPOSE_PROJECT_NAME='balcao-${COPY}'"
