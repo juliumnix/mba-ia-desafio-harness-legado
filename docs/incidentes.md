@@ -189,3 +189,25 @@ ignoram mais export usado só no próprio arquivo (13 exports sem uso foram
 removidos). `kit-gates` continua 19/19.
 
 **Commit:** `c5244d9a0321cc9b8811fbc9a6b8f404ddb585ee`
+
+## 11. Scripts de ambiente dependiam de python3, md5sum e curl no host
+
+**O que aconteceu.** A revisão do avaliador apontou que o `scripts/up.sh`
+chamava `python3` para achar uma porta livre, e o README listava `python3`
+entre os pré-requisitos. Olhando o resto dos scripts, havia mais duas
+dependências escondidas do mesmo tipo: `md5sum` em `scripts/copy-env.sh`
+(não existe no macOS) e `curl` para esperar a API em `scripts/up.sh`. A
+máquina de quem roda o harness só tem Docker, Git e Node, e na do agente
+"funcionava" porque ela tinha tudo isso instalado.
+
+**Mudança no harness.** Regra para os scripts de ambiente: só Docker, Git e
+Node. A escolha de porta livre, o hash do caminho da cópia e a espera pela
+API passaram para `scripts/util.mjs` (`free-port`, `hash`, `wait-http`); o
+nome do projeto compose e do banco de cada cópia continua o mesmo, porque o
+hash é o mesmo md5. O README deixou de listar `python3`. O `curl` que sobra
+em `scripts/prisma-generate.sh` é só o plano B para redes com proxy
+restritivo (o caminho normal usa o Node). Verificado subindo duas cópias
+com `python3`, `md5sum` e `curl` bloqueados no PATH: subida, subida repetida
+(mesmas portas), segunda cópia em outras portas, gates e `down` passaram.
+
+**Commit:** `bbeb7dd82cdac8c8651519b1f5604d8c50264f70`
